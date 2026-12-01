@@ -115,6 +115,15 @@ const optieLijst = p => { const a = artDef(p); return a && a.og ? (CAT.opties[a.
 const gekozenOpties = p => (p.opties || []).filter(Boolean);
 // namen van de drie meetpunten
 const puntNaam = (p, as, i) => { const t = prodDef(p); return as === 'H' ? ['links', 'midden', 'rechts'][i] : (t && t.calc === 'stof' ? ['1e', '2e', '3e'][i] : ['boven', 'midden', 'onder'][i]); };
+const mhBevestigd = p => !!(p.mhOk && p.mhOk.vink && String(p.mhOk.reden || '').trim());
+// melding + 'Klopt, bewust zo' direct onder het veld montagehoogte
+function mhCheckHTML(p, pre) {
+  const r = bereken(p); if (!r) return '';
+  if (r.mhConflict) return `<div class="${mhBevestigd(p) ? 'let-op' : 'waarschuwing'}">⚠ Product (${r.mhConflict.H}) is ${r.mhConflict.over} mm langer dan de montagehoogte (${r.mhConflict.mh}).${mhBevestigd(p) ? ' Bevestigd: ' + esc(p.mhOk.reden) : ' Typfout in de hoogte of in de montagehoogte?'}</div>
+    <div class="raster2"><label class="veld vink-veld"><input type="checkbox" data-live data-bind="${pre}.mhOk.vink" ${p.mhOk && p.mhOk.vink ? 'checked' : ''}> Klopt, bewust zo</label>
+    <label class="veld"><span>Reden <small>(komt op de printbon)</small></span><input data-live data-bind="${pre}.mhOk.reden" value="${esc((p.mhOk && p.mhOk.reden) || '')}" placeholder="bijv. hangt in vide, vloer loopt door"></label></div>`;
+  return r.mhBijna ? `<div class="let-op">${esc(r.mhBijna)}</div>` : '';
+}
 const naastAantal = p => { const n = parseInt(p.naast, 10); return n > 1 ? n : 1; };
 // naast elkaar alleen bij raambekleding in de dag
 const alsBestel = p => p.maatSoort === 'bestel';
@@ -310,6 +319,16 @@ function bereken(p) {
   } else if (tab && t.art.fam && !effPk(p) && r.B != null) r.info3 = 'Maximale maat wordt gecontroleerd zodra het kleurnummer bekend is.';
   if (r.B != null) optieLijst(p).forEach(o => { if (o.max && gekozenOpties(p).includes(o.o) && r.B > o.max) r.waarsch.push(`${o.o} kan tot ${o.max} mm breed (bestelmaat ${r.B}).`); });
   if (t.calc === 'zon' && p.montage === 'in' && (mB.length === 1 || mH.length === 1)) r.info = '1 meting – 3-puntsmeting aanbevolen';
+  // fail-safe: product mag (vrijwel) niet langer zijn dan de montagehoogte (vloer → bevestiging)
+  const mh = parseMaat(p.montagehoogte);
+  if (mh > 0 && (mh < 500 || mh > 4500)) r.waarsch.push(`Montagehoogte ${mh} mm is ongebruikelijk. Typfout?`);
+  if (mh > 0 && r.H != null) {
+    const grens = t.calc === 'stof' ? mh + (Number(DB.inst.waarden.mhMargeStof) || 0) : mh;
+    if (r.H > grens) {
+      r.mhConflict = { H: r.H, mh, over: r.H - mh };
+      if (!mhBevestigd(p)) r.waarsch.push(`Product (${r.H}) is ${r.H - mh} mm langer dan de montagehoogte (${mh}). Typfout in de hoogte of in de montagehoogte? Verbeter, of bevestig "Klopt, bewust zo" met een reden.`);
+    } else if (t.calc === 'zon' && r.H > mh - (Number(DB.inst.waarden.mhMargeZon) || 0)) r.mhBijna = `Raakt bijna de vloer: nog ${mh - r.H} mm tussen onderkant product en vloer.`;
+  }
   return r;
 }
 const fmtMaat = r => {
@@ -370,7 +389,7 @@ const app = () => $('#app');
 
 /* ---------- binding ---------- */
 function getPad(o, pad) { return pad.split('.').reduce((a, k) => a == null ? a : a[k], o); }
-function zetPad(o, pad, v) { const d = pad.split('.'); const last = d.pop(); const doel = d.reduce((a, k) => a[k], o); doel[last] = v; }
+function zetPad(o, pad, v) { const d = pad.split('.'); const last = d.pop(); const doel = d.reduce((a, k) => (a[k] == null ? (a[k] = {}) : a[k]), o); doel[last] = v; }
 document.addEventListener('input', e => {
   const el = e.target;
   if (el.dataset.bind && huidigeKlant) {
@@ -418,6 +437,10 @@ function liveUpdate(el) {
   const [w, pi] = prodVan(kaart.dataset.prod); const p = w.producten[pi];
   const res = $('.resultaat', kaart); if (res) res.innerHTML = resultaatHTML(p);
   const ls = $('[data-livesom]', kaart); if (ls) ls.innerHTML = liveSomHTML(p);
+  // controle montagehoogte bijwerken (niet terwijl je in de reden typt)
+  const mc = $('[data-mhcheck]', kaart);
+  if (mc && !(el.dataset.bind || '').endsWith('.mhOk.reden')) mc.innerHTML = mhCheckHTML(p, mc.dataset.pre);
+  else if (mc) { const w0 = $('.waarschuwing, .let-op', mc); if (w0) { w0.className = mhBevestigd(p) ? 'let-op' : 'waarschuwing'; } }
   // laag van een gordijn beïnvloedt de vitrage op hetzelfde raam
   if (el.dataset.bind && /\.gord\.laag$/.test(el.dataset.bind)) $$('[data-prod]').forEach(kk => { if (kk !== kaart) { const [w2, pi2] = prodVan(kk.dataset.prod); const r2 = $('.resultaat', kk); if (r2) r2.innerHTML = resultaatHTML(w2.producten[pi2]); } });
   $$('[data-bind$=".gord.laag"]', kaart).forEach(sel => sel.classList.toggle('verplicht', sel.classList.contains('verplicht') && !p.gord.laag));
@@ -666,7 +689,7 @@ function offerteGewijzigd(k) {
   bewaarLokaal(k); planSync(); updateBadge();
 }
 function controleer(k) {
-  const fout = [], aandacht = [];
+  const fout = [], aandacht = [], blok = [];
   const kl = `#/k/${k.id}`;
   if (!k.naam.trim()) fout.push(['Klantnaam ontbreekt', kl]);
   if (!k.adres.trim() || !k.pcplaats.trim()) fout.push(['Adres of postcode/plaats ontbreekt', kl]);
@@ -687,7 +710,9 @@ function controleer(k) {
         const r = bereken(p);
         if (!r) { fout.push([`${wn}: product ${i + 1} niet compleet`, wl]); return; }
         if (r.t.calc !== 'los' && (r.B == null || r.H == null)) fout.push([`${wn}: ${r.t.naam} – maten ontbreken`, wl]);
-        r.waarsch.forEach(x => fout.push([`${wn}: ${r.t.naam} – ${x}`, wl]));
+        if (r.mhConflict && !mhBevestigd(p)) blok.push([`${wn}: ${r.t.naam} – ${r.mhConflict.H} mm lang, montagehoogte ${r.mhConflict.mh} mm (${r.mhConflict.over} mm te lang)`, wl]);
+        r.waarsch.filter(x => !(r.mhConflict && /langer dan de montagehoogte/.test(x))).forEach(x => fout.push([`${wn}: ${r.t.naam} – ${x}`, wl]));
+        if (r.mhBijna) aandacht.push([`${wn}: ${r.t.naam} – ${r.mhBijna}`, wl]);
         if (r.info) aandacht.push([`${wn}: ${r.t.naam} – ${r.info}`, wl]);
         if (r.afwijkend.length) aandacht.push([`${wn}: ${r.t.naam} – afwijkend van standaard (${r.afwijkend.join(', ')})`, wl]);
       });
@@ -698,25 +723,27 @@ function controleer(k) {
   if (ex.aantalGord > L.gordijnen) fout.push([`${ex.aantalGord} gordijnregels – de offerte heeft er ${L.gordijnen}`, kl]);
   if (ex.aantalRuimtes > L.ruimtes) fout.push([`${ex.aantalRuimtes} ruimtes – de offerte heeft er ${L.ruimtes}`, kl]);
   if (!k.offertenr) aandacht.push(['Nog geen offertenummer', kl]);
-  return { fout, aandacht };
+  return { fout, aandacht, blok };
 }
 function renderAfronden(k) {
-  const { fout, aandacht } = controleer(k);
+  const { fout, aandacht, blok } = controleer(k);
   const item = ([t, href]) => `<li><a href="${href}">${esc(t)}</a></li>`;
   app().innerHTML = kop('Meting afronden', '#/k/' + k.id) + `
   <main class="inhoud">
+    ${blok.length ? `<section class="kaart fout-kaart blok-kaart"><h2>⛔ Eerst oplossen (${blok.length})</h2><p class="uitleg">Product langer dan de montagehoogte. Verbeter de hoogte of de montagehoogte, of vink bij het product "Klopt, bewust zo" aan met een reden.</p><ul class="checklijst">${blok.map(item).join('')}</ul></section>` : ''}
     ${fout.length ? `<section class="kaart fout-kaart"><h2>Moet nog (${fout.length})</h2><ul class="checklijst">${fout.map(item).join('')}</ul></section>`
                   : `<section class="kaart ok-kaart"><h2>✓ Alles compleet</h2><p>Geen ontbrekende gegevens gevonden.</p></section>`}
     ${aandacht.length ? `<section class="kaart let-kaart"><h2>Aandachtspunten (${aandacht.length})</h2><ul class="checklijst">${aandacht.map(item).join('')}</ul></section>` : ''}
     ${offerteKaart(k)}
     <div class="acties onder">
-      <button class="knop primair" onclick="rondAf(${fout.length})">${fout.length ? 'Toch afronden' : '✓ Meting afronden'}</button>
+      <button class="knop primair" onclick="rondAf(${fout.length})" ${blok.length ? 'disabled title="Los eerst de punten onder ⛔ op"' : ''}>${fout.length ? 'Toch afronden' : '✓ Meting afronden'}</button>
       <a class="knop" href="#/k/${k.id}/overzicht">Overzicht &amp; print</a>
     </div>
   </main>`;
   updateBadge();
 }
 function rondAf(nFout) {
+  if (controleer(huidigeKlant).blok.length) { melding('Los eerst de punten onder ⛔ op (product langer dan montagehoogte).', true); return; }
   if (nFout && !confirm(`Er staan nog ${nFout} punten open. Toch afronden?`)) return;
   const k = huidigeKlant; k.afgerond = Date.now(); gewijzigd(k); k.afgerond = k.updated; bewaarLokaal(k);
   melding('Meting afgerond.'); location.hash = '#/k/' + k.id;
@@ -858,6 +885,7 @@ function productKaart(p, pre, sleutel, pi) {
       ${naastN(p) === 2 && p.naastIndeling === 'ongelijk' ? `<label class="veld"><span>Dagmaat linkerdeel (strak, mm) <b class="verplicht-ster">*</b> <small>linkerkant dag → naad</small></span><input data-meet data-live data-bind="${pre}.naastLinks" value="${esc(p.naastLinks || '')}" inputmode="decimal" autocomplete="off" class="${parseMaat(p.naastLinks) > 0 ? '' : 'verplicht'}"></label>` : ''}
       <label class="veld"><span>Bevestiging</span>${select(pre + '.bevestiging', CONFIG.bevestiging, p.bevestiging)}</label>
       <label class="veld"><span>Montagehoogte (mm) <b class="verplicht-ster">*</b> <small>vloer → bevestiging</small></span><input data-meet data-live data-mh data-bind="${pre}.montagehoogte" value="${esc(p.montagehoogte || '')}" inputmode="decimal" autocomplete="off" class="${parseMaat(p.montagehoogte) > 0 ? '' : 'verplicht'}"></label>
+      <div class="mh-check" data-mhcheck data-pre="${pre}">${mhCheckHTML(p, pre)}</div>
       ${t.calc === 'zon' && naastN(p) === 1 ? `<label class="veld"><span>Bedieningszijde <b class="verplicht-ster" data-zijde-ster ${zijdeVerplicht(p) ? '' : 'hidden'}>*</b> <small>(niet op offerte)</small></span>${select(pre + '.zijde', CONFIG.zijde, p.zijde, `data-live data-zijde class="${zijdeVerplicht(p) && !p.zijde ? 'verplicht' : ''}"`)}</label>` : ''}
       ${t.calc === 'zon' && zijdeOpties(p).length && naastN(p) === 1 ? `<label class="veld"><span>Bedieningslengte (mm) <small>(niet op offerte)</small></span><input data-meet data-live data-bind="${pre}.bedLengte" value="${esc(p.bedLengte || '')}" inputmode="decimal" autocomplete="off"></label>` : ''}
       ${t.calc === 'zon' && zijdeOpties(p).length && naastN(p) > 1 ? Array.from({ length: naastN(p) }, (_, i) => `<label class="veld"><span>Bedieningslengte deel ${i + 1} (${positie(naastN(p), i)}) <small>mm</small></span><input data-meet data-live data-bind="${pre}.naastBedLengte.${i}" value="${esc((p.naastBedLengte || [])[i] || '')}" inputmode="decimal" autocomplete="off"></label>`).join('') : ''}
@@ -1050,12 +1078,16 @@ function renderOverzicht(k) {
   app().innerHTML = html;
   schaalPrint(); laadFotos(); updateBadge();
 }
+function mhPrint(p, r) {
+  if (!r || !r.mhConflict) return '';
+  return mhBevestigd(p) ? `<div class="mh-let-op">LET OP: ${r.mhConflict.over} mm langer dan montagehoogte – bevestigd: ${esc(p.mhOk.reden)}</div>` : '<div class="mh-controle">CONTROLEER HOOGTE</div>';
+}
 function printRijen(p, r) {
   if (r.naast && r.naast.delen) {
     const n = r.naast.n;
     return r.naast.delen.map((b, i) => `
               <tr class="${i < n - 1 ? 'deel-rij' : ''}"><td><b>${esc(r.t.naam)}</b><br><b class="deel-tag">deel ${i + 1} van ${n} · ${positie(n, i)}</b><br><small>${esc(p.cat)}</small>${p.plaatsen === 'Nee' ? '<br><small>klant plaatst zelf</small>' : ''}</td>
-                <td>In de dag${p.bevestiging ? '<br><small>' + esc(p.bevestiging) + '</small>' : ''}${parseMaat(p.montagehoogte) > 0 ? '<br><small>Mh ' + parseMaat(p.montagehoogte) + ' mm</small>' : '<br><small class="fout">Mh ontbreekt</small>'}</td>
+                <td>In de dag${p.bevestiging ? '<br><small>' + esc(p.bevestiging) + '</small>' : ''}${parseMaat(p.montagehoogte) > 0 ? '<br><small>Mh ' + parseMaat(p.montagehoogte) + ' mm</small>' : '<br><small class="fout">Mh ontbreekt</small>'}${mhPrint(p, r)}</td>
                 <td class="kol-bestel"><span class="bestel-print">${b} × ${r.H ?? '—'}</span>${r.hand.B || r.hand.H ? '<br><span class="tag">handmatig: ' + esc(p.hand.reden || 'geen reden') + '</span>' : ''}${i === n - 1 ? `<br><small>${esc(naastTekst(r))}: samen ${r.naast.som} mm · speling ${r.naast.speling} mm</small><div class="dag-strak">${esc(dagStrakTekst(r))}</div>` : ''}</td>
                 <td>${kleurLater(p) ? `<b class="kleur-later">${KLEUR_LATER}</b>` : esc(kleurTekst(p))}${effPk(p) ? '<br><small>' + esc(effPk(p)) + '</small>' : ''}</td>
                 <td><small>${esc(uitvoeringTekst(p, i))}${p.opmerking && i === 0 ? '<br><i>' + esc(p.opmerking) + '</i>' : ''}</small></td></tr>`).join('') +
@@ -1064,7 +1096,7 @@ function printRijen(p, r) {
   }
   return `
               <tr><td><b>${esc(r.t.naam)}</b><br><small>${esc(p.cat)}</small>${p.plaatsen === 'Nee' ? '<br><small>klant plaatst zelf</small>' : ''}</td>
-                <td>${r.t.calc === 'zon' ? (p.montage === 'in' ? 'In de dag' : 'Op de dag') : ''}${p.bevestiging ? '<br><small>' + esc(p.bevestiging) + '</small>' : ''}${r.t.calc !== 'los' ? (parseMaat(p.montagehoogte) > 0 ? '<br><small>Mh ' + parseMaat(p.montagehoogte) + ' mm</small>' : '<br><small class="fout">Mh ontbreekt</small>') : ''}</td>
+                <td>${r.t.calc === 'zon' ? (p.montage === 'in' ? 'In de dag' : 'Op de dag') : ''}${p.bevestiging ? '<br><small>' + esc(p.bevestiging) + '</small>' : ''}${r.t.calc !== 'los' ? (parseMaat(p.montagehoogte) > 0 ? '<br><small>Mh ' + parseMaat(p.montagehoogte) + ' mm</small>' : '<br><small class="fout">Mh ontbreekt</small>') : ''}${mhPrint(p, r)}</td>
                 <td class="kol-bestel">${r.t.calc === 'los' ? `${esc(p.aantal)}×` : (r.naast && r.naast.delen ? (r.naast.ongelijk ? `<span class="bestel-print klein">L ${r.naast.delen[0]} × ${r.H ?? '—'}</span><br><span class="bestel-print klein">R ${r.naast.delen[1]} × ${r.H ?? '—'}</span>` : `<span class="bestel-print klein">${r.naast.n} × (${r.B} × ${r.H ?? '—'})</span>`) : `<span class="bestel-print">${fmtMaat(r)}</span>`)}${r.alsBestel ? '<br><span class="tag">door inmeter als bestelmaat ingevoerd</span>' : ''}${r.naast ? `<br><b>${esc(naastTekst(r))}</b>${r.naast.som ? `<br><small>samen ${r.naast.som} mm · speling ${r.naast.speling} mm</small>` : ''}<div class="dag-strak">${esc(dagStrakTekst(r))}</div>` : ''}${r.hand.B || r.hand.H ? '<br><span class="tag">handmatig: ' + esc(p.hand.reden || 'geen reden') + '</span>' : ''}${r.afwijkend.length ? '<br><small class="afw">afwijkend: ' + esc(r.afwijkend.join(', ')) + '</small>' : ''}</td>
                 <td>${kleurLater(p) ? `<b class="kleur-later">${KLEUR_LATER}</b>` : esc(kleurTekst(p))}${effPk(p) ? '<br><small>' + esc(effPk(p)) + '</small>' : ''}</td>
                 <td><small>${esc(uitvoeringTekst(p))}${p.opmerking ? '<br><i>' + esc(p.opmerking) + '</i>' : ''}</small></td></tr>
@@ -1146,7 +1178,7 @@ function renderInst() {
       <h2>Standaardwaarden</h2>
       <p class="uitleg">Gelden voor alle producten, tenzij per product afwijkend ingevuld. Alle maten in mm.</p>
       <div class="raster2">
-        ${[['overlap', 'Overlap gordijn (stel)'], ['overlapStuk', 'Overlap gordijn (stuk)'], ['vloerafstand', 'Gordijn net boven de grond (−)'], ['opGrond', 'Gordijn op de grond (+)'], ['vensterbank', 'Gordijn tot vensterbank (−)'], ['vitrageExtra', 'Extra vitrage tweede laag (−)'], ['aftrekB', 'Aftrek breedte in de dag'], ['aftrekH', 'Aftrek hoogte in de dag'], ['overmaatB', 'Overmaat breedte op de dag'], ['overmaatH', 'Overmaat hoogte op de dag']].map(([k, l]) => `<label class="veld"><span>${l}</span><input data-ibind="waarden.${k}" data-num value="${esc(w[k])}" inputmode="decimal"></label>`).join('')}
+        ${[['overlap', 'Overlap gordijn (stel)'], ['overlapStuk', 'Overlap gordijn (stuk)'], ['vloerafstand', 'Gordijn net boven de grond (−)'], ['opGrond', 'Gordijn op de grond (+)'], ['vensterbank', 'Gordijn tot vensterbank (−)'], ['vitrageExtra', 'Extra vitrage tweede laag (−)'], ['aftrekB', 'Aftrek breedte in de dag'], ['aftrekH', 'Aftrek hoogte in de dag'], ['overmaatB', 'Overmaat breedte op de dag'], ['overmaatH', 'Overmaat hoogte op de dag'], ['mhMargeZon', 'Raambekleding: "raakt bijna de vloer" binnen … mm'], ['mhMargeStof', 'Gordijn: max. … mm langer dan montagehoogte']].map(([k, l]) => `<label class="veld"><span>${l}</span><input data-ibind="waarden.${k}" data-num value="${esc(w[k])}" inputmode="decimal"></label>`).join('')}
       </div>
     </section>
     <section class="kaart">

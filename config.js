@@ -6,7 +6,7 @@
    ========================================================= */
 
 const CONFIG = {
-  versie: '3.1.0',
+  versie: '3.2.0',
 
   // Beginwaarden (aan te passen in de app onder Instellingen)
   standaard: {
@@ -19,7 +19,9 @@ const CONFIG = {
     aftrekB: 10,        // mm, aftrek breedte bij montage IN de dag
     aftrekH: 0,         // mm, aftrek hoogte bij montage IN de dag
     overmaatB: 0,       // mm, extra breedte bij montage OP de dag (totaal)
-    overmaatH: 0        // mm, extra hoogte bij montage OP de dag (totaal)
+    overmaatH: 0,       // mm, extra hoogte bij montage OP de dag (totaal)
+    mhMargeZon: 20,     // mm, raambekleding: melding 'raakt bijna de vloer' als product binnen dit van de vloer komt
+    mhMargeStof: 60     // mm, gordijn: mag zoveel langer zijn dan de montagehoogte (op de vloer vallend + ophanging)
   },
 
   // Afwijkende aftrek in de dag. Sleutel = categorie uit de master, of 'TruFit'

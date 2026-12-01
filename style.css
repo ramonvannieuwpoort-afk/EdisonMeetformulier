@@ -280,3 +280,11 @@ li.nieuw-winkel { background: #fff8ee; }
 .wens { margin-top: 6px; }
 .offerte-keuze .radio-rij { display: flex; gap: 8px; align-items: center; padding: 6px 0; }
 .link-vak { width: 100%; font-size: 12px; }
+
+/* v3.2: controle montagehoogte */
+.mh-check:empty { display: none; }
+.mh-check { margin: -4px 0 8px; grid-column: 1 / -1; }
+.blok-kaart h2 { color: var(--rood); }
+.mh-controle { display: inline-block; margin-top: 3px; padding: 1px 6px; border: 2px solid var(--rood); color: var(--rood); font-weight: bold; font-size: 8.5pt; }
+.mh-let-op { margin-top: 3px; padding: 1px 6px; border: 1px solid var(--oranje); background: #fff8ee; font-size: 8pt; }
+button[disabled] { opacity: .5; cursor: not-allowed; }
